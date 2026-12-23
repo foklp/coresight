@@ -13,6 +13,8 @@ final class BrainViewModel: ObservableObject {
     @Published private(set) var inferMs: UInt32 = 0
     @Published private(set) var detCount = 0
     @Published private(set) var latestFrame: UIImage?
+    @Published private(set) var latestDetections: [Detection] = []
+    @Published private(set) var previewInputSize = InputSizeStore.shared.value
     @Published private(set) var engineSummary = "未加载模型"
     @Published private(set) var engineDetail = ""
     @Published private(set) var modelName = "未导入模型"
@@ -97,6 +99,11 @@ final class BrainViewModel: ObservableObject {
         }
     }
 
+    /// 清理临时文件和 Core ML 编译缓存，保留当前模型及设置。
+    func cleanupTemporaryFiles() -> String {
+        ModelStore.shared.cleanupTemporaryFiles().text
+    }
+
     func setInputSize(_ size: Int) {
         if InputSizeStore.shared.set(size) {
             inputSize = size
@@ -111,7 +118,7 @@ final class BrainViewModel: ObservableObject {
         let result = InferenceSetup.make(inputSize: InputSizeStore.shared.value)
         let core = InferCore(engine: result.engine)
 
-        core.onPreview = { [weak self] pixelBuffer, _, _ in
+        core.onPreview = { [weak self] pixelBuffer, detections, size in
             guard let self else { return }
             let now = Date()
             // 预览限速：回显只是给人看，别拖慢回包
@@ -120,6 +127,8 @@ final class BrainViewModel: ObservableObject {
             let image = ImageDecoder.cgImage(from: pixelBuffer).map { UIImage(cgImage: $0) }
             DispatchQueue.main.async {
                 self.latestFrame = image
+                self.latestDetections = detections
+                self.previewInputSize = size
             }
         }
         core.onInferError = { [weak self] message in
