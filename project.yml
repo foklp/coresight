@@ -1,0 +1,56 @@
+name: YTouchBrain
+options:
+  bundleIdPrefix: com.yolotouch
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  YTouchBrain:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: Sources
+      - path: SourcesORT
+    dependencies:
+      - framework: Vendor/onnxruntime/onnxruntime.xcframework
+        embed: false
+        link: true
+        codeSign: false
+      - sdk: CoreFoundation.framework
+      - sdk: CoreML.framework
+      - sdk: Foundation.framework
+      - sdk: Network.framework
+      - sdk: Security.framework
+      - sdk: SystemConfiguration.framework
+      - sdk: UIKit.framework
+      - sdk: libz.tbd
+      - sdk: libsqlite3.tbd
+    info:
+      path: Sources/Info.plist
+      properties:
+        CFBundleDisplayName: "双机·脑端"
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        LSRequiresIPhoneOS: true
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        NSLocalNetworkUsageDescription: "本地网络：接收平板发来的画面并回检测框"
+        UILaunchStoryboardName: LaunchScreen
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UIRequiresFullScreen: true
+    settings:
+      base:
+        PRODUCT_NAME: YTouchBrain
+        PRODUCT_BUNDLE_IDENTIFIER: com.yolotouch.brain
+        SWIFT_VERSION: "5.0"
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGNING_ALLOWED: "NO"
+        CODE_SIGNING_REQUIRED: "NO"
+        CODE_SIGN_IDENTITY: ""
+        DEVELOPMENT_TEAM: ""
+        GENERATE_INFOPLIST_FILE: "NO"
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) ORT_AVAILABLE"
+        SWIFT_OBJC_BRIDGING_HEADER: SourcesORT/Bridge.h
+        HEADER_SEARCH_PATHS: "$(inherited) $(SRCROOT)/Vendor/onnxruntime/include"
+        OTHER_LDFLAGS: "$(inherited) -lc++ -ObjC"

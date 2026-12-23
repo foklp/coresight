@@ -1,0 +1,94 @@
+name: iOS Build
+
+on:
+  push:
+    paths:
+      - "**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  ORT_NUGET_VERSION: "1.31.0"
+
+# 同一分支连推多次时只留最后一次，避免排队。
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ipa:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install ONNX Runtime iOS xcframework (NuGet)
+        run: |
+          set -euo pipefail
+          VER="${ORT_NUGET_VERSION}"
+          WORK="${RUNNER_TEMP}/ort-nuget"
+          mkdir -p "$WORK"
+          curl -fL --retry 3 --retry-delay 2 --connect-timeout 30 --max-time 900 \
+            -o "$WORK/ort.nupkg" \
+            "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/${VER}/microsoft.ml.onnxruntime.${VER}.nupkg"
+          unzip -q -o "$WORK/ort.nupkg" "runtimes/ios/native/onnxruntime.xcframework.zip" -d "$WORK"
+          mkdir -p "$WORK/xcf"
+          unzip -q -o "$WORK/runtimes/ios/native/onnxruntime.xcframework.zip" -d "$WORK/xcf"
+          rm -rf Vendor/onnxruntime
+          mkdir -p Vendor/onnxruntime/include
+          cp -R "$WORK/xcf/onnxruntime.xcframework" Vendor/onnxruntime/
+          cp "$WORK/xcf/onnxruntime.xcframework/ios-arm64/onnxruntime.framework/Headers/"*.h \
+             Vendor/onnxruntime/include/
+          ls -d Vendor/onnxruntime/onnxruntime.xcframework
+
+      # brew install 在同 runner 上要 5-6 分钟，直接下 release 二进制是秒级。
+      - name: Install XcodeGen
+        run: |
+          set -euo pipefail
+          VER="2.44.1"
+          WORK="${RUNNER_TEMP}/xcodegen"
+          mkdir -p "$WORK"
+          curl -fL --retry 3 --retry-delay 2 --connect-timeout 30 --max-time 300 \
+            -o "$WORK/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/${VER}/xcodegen.zip"
+          unzip -q -o "$WORK/xcodegen.zip" -d "$WORK"
+          echo "$WORK/xcodegen/bin" >> "$GITHUB_PATH"
+          "$WORK/xcodegen/bin/xcodegen" --version
+
+      - name: Generate Xcode project
+        run: xcodegen generate --spec project.yml
+
+      - name: Archive unsigned app
+        run: |
+          xcodebuild \
+            -project YTouchBrain.xcodeproj \
+            -scheme YTouchBrain \
+            -configuration Release \
+            -sdk iphoneos \
+            -archivePath build/YTouchBrain.xcarchive \
+            archive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO
+
+      - name: Package IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/YTouchBrain.xcarchive/Products/Applications/YTouchBrain.app Payload/
+          zip -qry YTouchBrain-unsigned.ipa Payload
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: YTouchBrain-unsigned
+          path: YTouchBrain-unsigned.ipa
+          if-no-files-found: error
+
+      - name: Publish IPA to ipa-latest release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ipa-latest
+          name: ipa-latest
+          files: YTouchBrain-unsigned.ipa
+          overwrite_files: true
