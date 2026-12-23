@@ -5,6 +5,11 @@ on:
     paths:
       - "**"
   workflow_dispatch:
+    inputs:
+      runner:
+        description: "Runner 标签（macos-latest / macos-14 / macos-15-intel）"
+        required: false
+        default: "macos-latest"
 
 permissions:
   contents: write
@@ -12,14 +17,14 @@ permissions:
 env:
   ORT_NUGET_VERSION: "1.31.0"
 
-# 同一分支连推多次时只留最后一次，避免排队。
+# 同一分支连推多次时只留最后一次，避免排队；手动指定 runner 时单独占一个组。
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.runner || 'default' }}
   cancel-in-progress: true
 
 jobs:
   build-ipa:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
