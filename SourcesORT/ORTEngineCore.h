@@ -20,6 +20,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// 是否成功挂上 Core ML Execution Provider
 @property (nonatomic, readonly) BOOL usingCoreML;
 
+/// 模型 metadata 自定义字段 `names` 解析出的类别名（如 body / head）。
+/// 读不到或解析失败时为 nil，不影响推理。
+@property (nonatomic, readonly, nullable) NSArray<NSString *> *classNames;
+
 - (nullable instancetype)initWithModelPath:(NSString *)modelPath
                                   useCoreML:(BOOL)useCoreML
                                  inputSize:(int)inputSize

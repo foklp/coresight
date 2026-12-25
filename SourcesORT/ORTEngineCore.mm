@@ -13,6 +13,26 @@
 @implementation ORTEngineResult
 @end
 
+/// 解析 metadata 的 `names` 字段：兼容 `['body', 'head']`、`["body", "head"]`
+/// 以及 ultralytics 有时导出的 `{0: 'body', 1: 'head'}` 形式，按逗号切分后取每段的名字部分。
+/// 解析不出内容时返回空数组（调用方按「未知」处理）。
+static NSArray<NSString *> *ORTParseClassNames(NSString *text) {
+    if (text.length == 0) { return @[]; }
+    NSCharacterSet *trimSet = [NSCharacterSet characterSetWithCharactersInString:@" \t\r\n[]{}()'\""];
+    NSMutableArray<NSString *> *names = [NSMutableArray array];
+    for (NSString *piece in [text componentsSeparatedByString:@","]) {
+        NSString *item = piece;
+        // `{0: 'body'}` → 取冒号后的名字
+        NSRange colon = [item rangeOfString:@":" options:NSBackwardsSearch];
+        if (colon.location != NSNotFound) {
+            item = [item substringFromIndex:colon.location + 1];
+        }
+        item = [item stringByTrimmingCharactersInSet:trimSet];
+        if (item.length > 0) { [names addObject:item]; }
+    }
+    return [names copy];
+}
+
 @interface ORTEngineCore () {
     const OrtApi *_api;
     OrtEnv *_env;
@@ -22,6 +42,7 @@
     OrtAllocator *_allocator;
     NSArray<NSString *> *_inputNames;
     NSArray<NSString *> *_outputNames;
+    NSArray<NSString *> *_classNames;
     BOOL _usingCoreML;
     int _inputSize;
 }
@@ -30,6 +51,7 @@
 @implementation ORTEngineCore
 
 @synthesize usingCoreML = _usingCoreML;
+@synthesize classNames = _classNames;
 
 - (void)dealloc {
     if (_api && _session) { _api->ReleaseSession(_session); }
@@ -149,6 +171,39 @@
     return YES;
 }
 
+/// 读模型自定义 metadata 的 `names` 字段（OrtSessionGetModelMetadata + OrtModelMetadataLookupCustomMetadataMap）。
+/// 任何一步失败都返回 nil，不抛异常、不影响推理。
+- (nullable NSArray<NSString *> *)loadClassNames {
+    OrtModelMetadata *metadata = NULL;
+    OrtStatus *status = _api->SessionGetModelMetadata(_session, &metadata);
+    if (status) {
+        _api->ReleaseStatus(status);
+        return nil;
+    }
+    if (!metadata) { return nil; }
+
+    char *raw = NULL;
+    status = _api->ModelMetadataLookupCustomMetadataMap(metadata, _allocator, "names", &raw);
+    _api->ReleaseModelMetadata(metadata);
+    if (status) {
+        _api->ReleaseStatus(status);
+        return nil;
+    }
+    if (!raw) { return nil; }
+
+    NSString *text = [NSString stringWithUTF8String:raw];
+    _allocator->Free(_allocator, raw);
+    if (text.length == 0) { return nil; }
+
+    NSArray<NSString *> *names = ORTParseClassNames(text);
+    if (names.count == 0) {
+        NSLog(@"[ORT] metadata names 解析为空: %@", text);
+        return nil;
+    }
+    NSLog(@"[ORT] metadata names = %@（%lu 类）", names, (unsigned long)names.count);
+    return names;
+}
+
 - (nullable instancetype)initWithModelPath:(NSString *)modelPath
                                   useCoreML:(BOOL)useCoreML
                                  inputSize:(int)inputSize
@@ -211,6 +266,9 @@
         [self setError:error message:@"模型没有输入/输出"];
         return nil;
     }
+
+    // 类别数与类别名：读不到就是 nil，解码器按输出通道数兜底判定头部类型。
+    _classNames = [self loadClassNames];
     return self;
 }
 

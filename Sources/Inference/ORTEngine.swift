@@ -14,11 +14,18 @@ final class ORTEngine: InferenceEngine {
 
     init(modelURL: URL, inputSize: Int = InputSizeStore.defaultSize) throws {
         self.inputSize = inputSize
-        self.post = YoloPostprocessor(inputSize: inputSize)
-        self.core = try ORTEngineCore(
+        let core = try ORTEngineCore(
             modelPath: modelURL.path,
             useCoreML: true,
             inputSize: Int32(inputSize)
+        )
+        self.core = core
+        // metadata 的 names 能读出类别数就交给它判定 YOLOv5/v8 头；读不到传 nil，解码器按通道数兜底。
+        let classNames = core.classNames ?? []
+        self.post = YoloPostprocessor(
+            inputSize: inputSize,
+            classCount: classNames.isEmpty ? nil : classNames.count,
+            classNames: classNames
         )
         self.name = core.usingCoreML ? "ONNX Runtime (Core ML EP)" : "ONNX Runtime (CPU)"
     }
